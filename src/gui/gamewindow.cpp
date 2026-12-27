@@ -529,6 +529,7 @@ void GameWindow::showArchiveDialog(bool loadMode)
             }
             if (loadMode) {
                 m_game->loadGame(slot);
+                updateLevelUpButtonText();
                 fitSceneInView();
             } else {
                 m_game->saveGame(slot);

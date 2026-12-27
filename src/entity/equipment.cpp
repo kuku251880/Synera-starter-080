@@ -209,13 +209,21 @@ const EquipmentConfig& equipmentConfig(EquipmentType type)
 
 Equipment::Equipment(EquipmentType type) : m_type(type) {}
 
-Equipment Equipment::fromName(const QString& name)
+std::optional<Equipment> Equipment::tryFromName(const QString& name)
 {
     static const QVector<EquipmentConfig> configs = loadEquipmentConfigs();
     for (const EquipmentConfig& config : configs) {
         if (name == config.name || config.aliases.contains(name)) {
             return Equipment(config.type);
         }
+    }
+    return std::nullopt;
+}
+
+Equipment Equipment::fromName(const QString& name)
+{
+    if (const auto equipment = tryFromName(name)) {
+        return *equipment;
     }
     qWarning("Equipment::fromName: unknown equipment name \"%s\" — falling back to TrainingSword",
              qPrintable(name));

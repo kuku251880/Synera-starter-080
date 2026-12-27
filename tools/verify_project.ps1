@@ -60,33 +60,57 @@ foreach ($enemy in $enemyWavesConfig.enemies) {
     }
 }
 
-Push-Location $repoRoot
+$originalPath = $env:PATH
+Push-Location $resolvedBuildDir
 try {
-    cmake --build $resolvedBuildDir
+    cmake --build .
+    if ($LASTEXITCODE -ne 0) {
+        throw "Build failed with code $LASTEXITCODE."
+    }
 
-    $cachePath = Join-Path $resolvedBuildDir "CMakeCache.txt"
-    $cacheLines = Get-Content -LiteralPath $cachePath -Encoding UTF8
-    $qtPrefix = ($cacheLines | Where-Object { $_ -like "CMAKE_PREFIX_PATH:PATH=*" } | Select-Object -First 1) -replace "^CMAKE_PREFIX_PATH:PATH=", ""
-    $compiler = ($cacheLines | Where-Object { $_ -like "CMAKE_CXX_COMPILER:STRING=*" } | Select-Object -First 1) -replace "^CMAKE_CXX_COMPILER:STRING=", ""
-    $qtBin = Join-Path $qtPrefix "bin"
-    $compilerBin = Split-Path $compiler -Parent
-    $env:PATH = "$qtBin;$compilerBin;$env:PATH"
+    $cache = @{}
+    foreach ($line in Get-Content -LiteralPath "CMakeCache.txt" -Encoding UTF8) {
+        if ($line -match '^(\w+):\w+=(.+)$') {
+            $cache[$Matches[1]] = $Matches[2]
+        }
+    }
+    if ($cache.Qt6_DIR) {
+        $qtBin = Join-Path $cache.Qt6_DIR "../../../bin"
+        $env:PATH = "$qtBin;$env:PATH"
+    }
+    if ($cache.CMAKE_CXX_COMPILER) {
+        $compilerBin = Split-Path $cache.CMAKE_CXX_COMPILER -Parent
+        $env:PATH = "$compilerBin;$env:PATH"
+    }
+    if ($cache.BUILD_TESTING -in @("ON", "TRUE", "YES", "1")) {
+        if (-not (Test-Path -LiteralPath "SyneraTests.exe")) {
+            throw "Testing is enabled, but SyneraTests.exe is missing."
+        }
+        ctest --output-on-failure
+        if ($LASTEXITCODE -ne 0) {
+            throw "Regression tests failed with code $LASTEXITCODE."
+        }
+    }
 
     $exe = Join-Path $resolvedBuildDir "Synera_Starter.exe"
     if (-not (Test-Path -LiteralPath $exe)) {
         throw "Executable not found: $exe"
     }
 
-    $process = Start-Process -FilePath $exe -WorkingDirectory $resolvedBuildDir -PassThru
-    Start-Sleep -Seconds 3
-    $alive = -not $process.HasExited
-    if ($alive) {
-        Stop-Process -Id $process.Id
-    } elseif ($process.ExitCode -ne 0) {
-        throw "Application exited early with code $($process.ExitCode)."
+    $process = Start-Process -FilePath $exe -WorkingDirectory $resolvedBuildDir -WindowStyle Hidden -PassThru
+    try {
+        if ($process.WaitForExit(3000)) {
+            throw "Application exited early with code $($process.ExitCode)."
+        }
+    } finally {
+        if (-not $process.HasExited) {
+            Stop-Process -Id $process.Id
+        }
+        $process.Dispose()
     }
 
     Write-Host "Verification passed."
 } finally {
+    $env:PATH = $originalPath
     Pop-Location
 }

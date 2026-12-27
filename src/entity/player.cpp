@@ -1,10 +1,11 @@
 #include "player.h"
+#include "core/gameconstants.h"
 
 Player::Player()
-    : m_hp(100)
-    , m_gold(10)
+    : m_hp(GameConstants::kInitialPlayerHp)
+    , m_gold(GameConstants::kInitialPlayerGold)
     , m_level(1)
-    , m_populationLimit(4)
+    , m_populationLimit(GameConstants::kInitialPopulation)
     , m_currentRound(1)
     , m_winStreak(0)
     , m_lossStreak(0)

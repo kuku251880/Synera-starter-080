@@ -14,6 +14,7 @@
 #include <unordered_map>
 #include <vector>
 #include "board.h"
+#include "gameconstants.h"
 #include "entity/equipment.h"
 #include "entity/player.h"
 #include "entity/skill.h"
@@ -23,70 +24,9 @@ class Unit;
 class QGraphicsScene;
 class QGraphicsTextItem;
 class QGraphicsRectItem;
-class QGraphicsEllipseItem;
 class QTimer;
 class GridItem;
 class UnitItem;
-
-// ─── 核心游戏数值常量（方便统一调整平衡性） ─────────────────────────
-namespace GameConstants {
-
-// 经济系统配置
-inline constexpr int kUnitCost = 3;             // 棋子买入价：3金币
-inline constexpr int kRerollCost = 2;           // 刷新商店价：2金币
-inline constexpr int kMaxLevel = 8;             // 满级：8级
-inline constexpr int kInitialPopulation = 4;    // 开局基础人口上限：4人
-inline constexpr int kMaxPopulation = 8;        // 最高上阵人数：8人
-inline constexpr int kInitialPlayerHp = 100;    // 玩家初始血量：100
-inline constexpr int kInitialPlayerGold = 10;   // 玩家初始金币：10
-inline constexpr int kVictoryGold = 5;          // 赢了给 5 金币
-inline constexpr int kLossGold = 2;             // 输了给 2 金币
-inline constexpr int kHpLossOnDefeat = 10;      // 输了扣 10 血
-inline constexpr int kInterestDivisor = 10;     // 利息发利息的存款基数（每10金币给1金币利息）
-inline constexpr int kInterestMax = 3;          // 利息封顶：最多拿3金币
-inline constexpr int kWinStreakBonusCap = 3;    // 连胜奖金封顶：3金币
-inline constexpr int kLossStreakBonusCap = 2;   // 连败奖金封顶：2金币
-inline constexpr int kStreakThreshold = 2;      // 触发连胜连败的最小门槛：2场
-
-// 自动战斗时钟配置
-inline constexpr int kCombatTickIntervalMs = 300; // 战斗时钟频率：每 300毫秒 判定一次行为（1个Tick）
-inline constexpr int kMoveCooldown = 4;           // 移动冷却：走一步要等4个Tick
-inline constexpr int kDefaultAttackInterval = 8;  // 基础攻速：打一下要等8个Tick
-inline constexpr int kManaGainPerAttack = 30;     // 普攻回蓝：每次打人回30蓝
-inline constexpr int kMaxEquipmentPerUnit = 3;    // 装备上限：每个棋子最多带3件装备
-
-// 界面网格与视口布局
-inline constexpr int kBenchSlotCount = 8;        // 备战区格子数：8个
-inline constexpr int kEnemyDeployCount = 2;       // 敌方每轮上场人数：2人
-inline constexpr qreal kCellSize = 64.0;         // 每个正方形格子的大小：64像素
-inline constexpr qreal kCellGap = 4.0;           // 棋盘格子的间隙：4像素
-inline constexpr qreal kBenchGap = 52.0;         // 备战区和棋盘之间的空隙：52像素
-
-// 商店配置
-inline constexpr int kShopSlotCount = 5;          // 商店货架位置：5个
-
-// 升星倍率（1星变2星：数值乘以 1.7）
-inline constexpr int kStarUpFactorNumerator = 17;
-inline constexpr int kStarUpFactorDenominator = 10;
-
-// 成就解锁条件阈值
-inline constexpr int kGoldSaveThreshold = 20;     // 攒够20金币解锁成就
-inline constexpr int kLevelUpThreshold = 3;       // 升到3级解锁成就
-inline constexpr int kStreakAchievementThreshold = 3; // 连胜连败3场解锁成就
-
-// 局内养成星级限制
-inline constexpr int kMaxStarLevel = 2;           // 最高支持合到 2 星（3个1星合成1个2星）
-
-// 计算升级人口所需的金币（逐级递增公式：4 + 当前等级 * 2）
-inline constexpr int levelUpCost(int currentLevel) {
-    if (currentLevel >= kMaxLevel) return 999;
-    return 4 + currentLevel * 2;
-}
-
-// 战斗日志行数上限
-inline constexpr int kMaxLogCount = 8;
-
-} // namespace GameConstants
 
 // 游戏阶段状态机
 enum class GamePhase
@@ -146,6 +86,7 @@ public:
 
     QGraphicsScene* scene() const { return m_scene; } // 拿渲染游戏画面的核心画布指针
     QVector<QString> shopSlots() const { return m_shopSlots; } // 拿当前商店里的5个商品名字
+    GamePhase phase() const { return m_phase; }
     int playerGold() const { return m_player.gold(); } // 拿玩家身上的现金
 
            // ─── 鼠标拖拽棋子排兵布阵的同步接口 ──────────────────────────────
@@ -155,6 +96,11 @@ public:
     void handleUnitSelected(int unitId);                                                 // 鼠标点击，选中了某个棋子
 
 private:
+    void clearScene();
+    void clearSession();
+    void deployEnemies();
+    void advanceRound(bool playerWon);
+
     // ─── 局内运营与养成私有流 ────────────────────────────────────────
     void setupRoundBoard(bool preservePlayerLayout = false); // 每轮重新布置棋盘（生成新敌人、回收我方位置）
     void createStarterUnitsIfNeeded();           // 开局保底：如果手里没兵，送几个基础兵
@@ -169,7 +115,6 @@ private:
     void refreshTraitBonuses();                  // 重新计算并给符合条件的上阵棋子注入羁绊buff
     QString activeTraitsText() const;            // 把当前激活的羁绊拼成文字（用于界面显示）
     Equipment randomEquipment() const;            // 随机摇一件装备
-    Equipment equipmentFromName(const QString& name) const; // 通过名字实例一件装备
     void generateEnemyRound(int round);          // 根据当前关卡数，动态生成/变强本轮的敌方棋子
 
     // ─── 精准索引与快速查找私有流 ─────────────────────────────────────
@@ -210,8 +155,6 @@ private:
     // ─── 序列化存储工具流 ───────────────────────────────────────────
     QString saveFileName(int slot) const;        // 新版 JSON 存档的文件名拼接
     QString legacySaveFileName(int slot) const;  // 旧版 TXT 存档的文件名拼接
-    void loadJsonSaveData(const QByteArray& saveData); // 解析 JSON 字符串数据恢复游戏
-    void loadLegacySaveData(const QByteArray& saveData); // 兼容解析旧版 TXT 文本恢复游戏
     void finalizeLoadedGame(int slot);           // 读档最后收尾：重新生成敌人、刷新界面场景
 
     // ─── 局内系统反馈流 ─────────────────────────────────────────────
@@ -221,14 +164,6 @@ private:
     QString phaseName() const;                   // 把游戏状态（Prepare等）转换成大白话中文
     QString stateName(UnitState state) const;    // 把棋子状态（Idle等）转换成大白话中文
     QString skillName(SkillType skillType) const; // 拿大招技能的中文官方名字
-
-    // ─── 动态弹窗与视觉倒计时流 ──────────────────────────────────────
-    void startCountdown();                       // 启动战前倒计时定时器
-    void tickCountdown();                        // 倒计时每走一秒刷新一下屏幕中间的超大数字
-    void showResultOverlay(bool playerWon, const Equipment& reward = Equipment()); // 战斗刚完时，在画布正中弹出一张巨大的华丽结算卡片
-    void spawnResultParticles(const QRectF& cardRect, bool playerWon); // 生成结算卡片的粒子闪光特效
-    void tickResultAnimation();                  // 结算动画的逐帧驱动
-    void dismissResultOverlay();                 // 2.8秒后自动关闭大结算卡片，正式切回准备阶段
 
     // ─── 屏幕像素坐标（世界）与网格坐标（格子）的转换算法 ───────────────────
     void buildScene();                           // 核心渲染：在画布上画出 8x8 棋盘、备战格子、信息文本面板
@@ -254,17 +189,6 @@ private:
     QGraphicsTextItem* m_leftInfoPanel;          // 左侧系统信息说明板
     QGraphicsTextItem* m_infoPanel;              // 右侧兵种信息说明板
     QTimer* m_combatTimer;                       // 战斗 300ms 循环大时钟
-    QTimer* m_countdownTimer;                    // 3-2-1 倒计时的独立时钟
-    QTimer* m_resultTimer;                       // 大卡片弹窗停留 2.5秒 的定时器
-    QTimer* m_resultAnimTimer;                   // 结算动画的逐帧计时器
-    QGraphicsRectItem* m_resultOverlay;          // 遮罩层：大卡片背后的半透明黑色幕布
-    QGraphicsTextItem* m_resultText;             // 卡片里的多行彩色富文本
-    QGraphicsRectItem* m_resultCard;             // 结算卡片背景面板
-    QVector<QGraphicsEllipseItem*> m_resultParticles; // 结算粒子特效
-    int m_resultAnimFrame;                       // 当前动画帧计数
-    QGraphicsRectItem* m_countdownOverlay;       // 倒计时半透明幕布
-    QGraphicsTextItem* m_countdownText;          // 倒计时中间的大数字图形
-    int m_countdownValue;                        // 当前倒计时数值（3，2，1）
     std::vector<GridItem*> m_gridItems;          // 场上 64 块地皮图形的集合
     std::vector<UnitItem*> m_unitItems;          // 场上所有会动的棋子动画图形集合
 
@@ -283,8 +207,8 @@ private:
     QVector<GameLog> m_logs;                     // 缓存最近 8 条日志的历史垃圾桶
     int m_eventRewardRound;                      // 记录上一次发事件奖金是第几轮（防止一轮重复发钱）
     QRectF m_sellZoneRect;                       // 屏幕左侧红色“出售区域”的像素范围框
-    QGraphicsRectItem* m_sellZoneItem;           // 出售区域的红色半透明方块图形
-    QGraphicsTextItem* m_sellZoneText;           // 出售区域里的“拖动到此处出售”文本
+    QGraphicsRectItem* m_sellZoneItem = nullptr;           // 出售区域的红色半透明方块图形
+    QGraphicsTextItem* m_sellZoneText = nullptr;           // 出售区域里的“拖动到此处出售”文本
     std::unordered_map<int, UnitItem*> m_unitItemById; // 身份证号到图形对象的超高速映射雷达
 
            // ─── 空间布局缓存数据 ───────────────────────────────────────────

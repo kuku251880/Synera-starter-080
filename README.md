@@ -24,7 +24,7 @@
 
 ### 阶段二：PVE 自动战斗
 
-- **四阶段状态机**：`Prepare`（准备布阵）→ `PreCombat`（3-2-1 倒计时）→ `Combat`（全自动战斗）→ `PostCombat`（结算弹窗 2.5s 后自动进入下一轮）。
+- **四阶段状态机**：`Prepare`（准备布阵）→ `PreCombat`（3-2-1 倒计时）→ `Combat`（全自动战斗）→ `PostCombat`（结算弹窗约 2.8 秒后回到准备阶段）。
 - **战斗循环**：`QTimer` 每 300ms 触发一次 `Game::updateCombat()`，分三趟遍历全部单位：
   1. 更新冷却与死亡状态；
   2. 存活单位依次索敌 → 施法（满蓝时）→ 攻击（在射程内时）→ 移动（BFS 寻路接近目标）；
@@ -42,12 +42,12 @@
 
 - **商店**：5 个招募位，购买单价 3 金币；支持花 2 金币刷新（reroll）；支持花金币升级人口（公式：`4 + 当前等级 × 2`，满级 8 级，最高人口 8）。
 - **升星合成**：三个同名同星级单位自动合成为更高星单位（1 星 → 2 星），属性按 1.7 倍等比放大。`tryMergeUnits()` 在每次购买后自动检测并触发，支持连锁合成。
-- **装备系统**：胜利后随机掉落装备进入公共装备池；选中己方单位后可穿戴装备池中第一件；每个单位最多 3 件装备。已实现 4 种装备（训练剑 +15 ATK、活力甲 +150 HP、迅捷符 -2 攻击间隔、法力护符 +30 Max Mana）。
+- **装备系统**：胜利后随机掉落装备进入公共装备池；选中己方单位后可穿戴装备池中第一件；每个单位最多 3 件装备。已实现 4 种装备（训练剑 +15 ATK、活力甲 +150 HP、迅捷符使攻击间隔减少 1 个 tick（最低 2 个 tick）、法力护符使最大法力减少 30（最低 20））。
 - **羁绊系统**（4 种，战斗开始前注入临时加成）：
   - 人类 2/4：全队攻击 +10/+25。
   - 前排 2/3：前排单位生命 +120/+240。
   - 游侠 2：游侠普攻有 35% 概率追加一次半额伤害（连击）。
-  - 奥术 2：奥术单位最大法力降至 20、普攻回蓝 +20、技能伤害 +25%。
+  - 奥术 2：奥术单位最大法力 -10（最低 20）、普攻回蓝 +10、技能伤害 +25%。
 - **JSON 存档**：保存到 `savegame_{slot}.json`，包含玩家状态、商店、装备池、成就、己方单位完整属性与位置。向后兼容旧版文本格式 `savegame_{slot}.txt`。支持版本迁移（migration）。
 
 ### 阶段四：扩展功能
@@ -62,7 +62,7 @@
 ## 3. 文件结构
 
 ```text
-Synera_starter(2)/
+Synera-starter-080/
 ├── CMakeLists.txt                  # CMake 构建配置 (Qt6, C++17)
 ├── README.md                       # 本文件
 ├── data/                           # JSON 数据配置
@@ -79,19 +79,30 @@ Synera_starter(2)/
 │   ├── Satyr_01/                   # 弓手动画
 │   ├── Satyr_02/                   # 预备兵动画
 │   └── Satyr_03/                   # 守卫/敌方弓手动画
+├── tests/
+│   └── game_test.cpp               # Qt Test 回归测试，使用独立的临时存档目录
 ├── tools/
 │   └── verify_project.ps1          # PowerShell 项目验证脚本
 └── src/
     ├── main.cpp                    # 入口：创建 QApplication + GameWindow
     ├── core/
     │   ├── board.h / board.cpp     # 8×8 棋盘数据结构（占位/移除/合法性查询）
-    │   └── game.h / game.cpp       # 游戏主控制器（~2900 行）：全部核心逻辑
+    │   ├── game.h / game.cpp       # 对局生命周期、棋盘布置与单位索引
+    │   ├── gameconstants.h         # 游戏数值与限制
+    │   ├── game_combat.cpp         # 战斗阶段、索敌、寻路、攻击与结算
+    │   ├── game_economy.cpp        # 商店、装备、升星与经济奖励
+    │   ├── game_rules.cpp          # 羁绊、回合事件与敌方波次
+    │   ├── game_persistence.cpp    # 存档槽位、原子写入和读档后的状态切换
+    │   └── savegame.h / .cpp       # 旧格式迁移、数据校验与临时对局状态
     ├── entity/
     │   ├── unit.h / unit.cpp       # Unit 类层次 + 7 个派生子类 + 工厂方法
     │   ├── player.h / player.cpp   # 玩家状态（HP/金币/等级/人口/连胜连败）
     │   ├── skill.h / skill.cpp     # 技能接口 + 3 种技能实现 + JSON 配置加载
     │   └── equipment.h / equipment.cpp  # 装备系统 + JSON 配置加载
     └── gui/
+        ├── battleoverlay.h / .cpp  # 战前倒计时和结算动画，随场景销毁
+        ├── game_scene.cpp          # 场景、拖拽和坐标变换
+        ├── game_panel.cpp          # 信息面板和日志
         ├── gamewindow.h / gamewindow.cpp  # 主窗口 UI（按钮/面板/对话框）
         ├── griditem.h / griditem.cpp      # 棋盘/备战区格子的 QGraphicsItem
         └── unititem.h / unititem.cpp      # 单位的 QGraphicsObject（动画/拖拽/状态条）
@@ -107,11 +118,11 @@ Synera_starter(2)/
 | `Board` | 8×8 棋盘：`QVector<Unit*>(64)` + `QHash<Unit*, QPoint>` 双向索引 | `addUnit()`, `removeUnit()`, `getUnitAt()`, `isValidPosition()`, `clear()` |
 | `Unit` | 战斗单位：基础属性 + 临时羁绊加成 + 状态冷却 | `setTraitBonuses()`, `clearTraitBonuses()`, `resetCombatState()` |
 | `Player` | 玩家状态 | HP/Gold/Level/PopulationLimit/CurrentRound/WinStreak/LossStreak/ownedUnitIds |
-| `Equipment` | 装备类型（TrainingSword/VitalityArmor/SwiftCharm/ManaTalisman） | `applyTo(Unit*)`, `removeFrom(Unit*)` |
+| `Equipment` | 装备类型（TrainingSword/VitalityArmor/SwiftCharm/ManaAmulet） | `applyTo(Unit*)`, `tryFromName()`, `fromName()` |
 | `Skill` | 技能抽象基类 → 3 个子类 | `cast(caster, target, units, applyDamage, gridDistance, addLog, flashSkill)` |
 | `UnitItem` | 单位的 QGraphicsObject，负责精灵动画、血条/蓝条、拖拽、攻击/受击/治疗闪烁 | `paint()`, `ensureAnimationLoaded()`, `flashAttack()`, `flashDamage()` |
 | `GridItem` | 棋盘/备战区格子的 QGraphicsItem，支持悬停高亮、可放置提示 | `setHoverActive()`, `setDropActive()` |
-| `GameWindow` | QWidget 主窗口，布局所有操作按钮与信息面板 | `startCombat()`, `refreshShop()`, `levelUp()`, `saveGame()`, `loadGame()` |
+| `GameWindow` | QWidget 主窗口，布局所有操作按钮与信息面板 | `onStartCombatButtonClicked()`, `showShopDialog()`, `showArchiveDialog()` |
 
 ### 关键常量（`GameConstants` 命名空间）
 
@@ -204,7 +215,9 @@ while (存在可合成组):
 }
 ```
 
-加载时优先读取 JSON 格式；若不存在则尝试读取旧版文本格式 `savegame_{slot}.txt`。
+游戏用 `QSaveFile` 写入文件，写入成功后才替换原存档。读档时优先读取 JSON 文件，只有对应的 JSON 文件不存在时才尝试旧版 `savegame_{slot}.txt`。
+
+读档先在独立状态中校验玩家、棋子、站位和装备。校验失败时保留当前对局，战斗和结算照常进行。重开或成功读档会销毁旧场景中的倒计时和结算动画，重开同时清空装备池和成就。
 
 ## 6. 构建与运行
 
@@ -236,11 +249,19 @@ cmake --build build
 
 当前开发环境构建目录：`build/Desktop_Qt_6_11_1_MinGW_64_bit-Debug/`
 
-### 验证脚本
+### 验证脚本与回归测试
+
+在已配置 Qt 和编译器的终端中运行以下命令。回归测试需要 Qt Test，普通游戏构建不依赖该组件。
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tools/verify_project.ps1
+cmake -S . -B build -DBUILD_TESTING=ON
+cmake --build build
+ctest --test-dir build --output-on-failure
 ```
+
+使用 CMake 3.16 至 3.19 时，请先进入构建目录再执行 `ctest --output-on-failure`。测试以 Qt 离屏模式运行，在独立临时目录中读写存档，覆盖倒计时和结算期间重开、读档失败时保留对局、装备重置、商店合成及旧版存档。
+
+Windows 下也可运行 `powershell -File tools/verify_project.ps1 -BuildDir build`。脚本检查 JSON 配置、构建和程序启动，启用 `BUILD_TESTING` 时还会运行回归测试。
 
 ## 7. 操作说明
 
@@ -258,15 +279,13 @@ powershell -ExecutionPolicy Bypass -File tools/verify_project.ps1
 - HP 条和 MP 条实时更新
 
 ### 战后阶段
-- 战斗结束后弹出结算卡片（2.5 秒自动关闭）
-- 胜利：进入下一轮，商店刷新（不免费），装备掉落
-- 失败：扣除 10 HP，商店刷新（不免费）
+- 战斗结束后弹出结算卡片（约 2.8 秒自动关闭）
+- 胜利后进入下一轮，商店自动刷新，掉落一件装备
+- 失败后扣除 10 HP，保留当前轮次和商店
 - 新的敌人按轮次生成并成长
 
 ### 存档 / 读档
-- 点击"保存"按钮保存到默认槽位
-- 点击"读档"按钮从默认槽位读取
-- 支持 3 个槽位（slot 0/1/2）
+- 点击“保存”或“读档”后选择槽位 1、2 或 3。存档文件位于程序运行时的工作目录。
 
 ## 8. 资源说明
 

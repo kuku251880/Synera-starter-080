@@ -1,5 +1,5 @@
 ﻿#include "unit.h"
-#include "core/game.h"
+#include "core/gameconstants.h"
 
 // 静态变量初始化：棋子身份证号从 0 开始自增
 int Unit::s_nextId = 0;
@@ -7,9 +7,10 @@ int Unit::s_nextId = 0;
 // 基类构造函数：把棋子的名字、血量、蓝量等所有初始属性全部填好
 Unit::Unit(const QString& name, int hp, int atk, int range, int maxMana, UnitOwner owner, const QStringList& traits,
            SkillType skillType)
-    : m_id(s_nextId++), m_name(name), m_position(-1, -1), m_hp(hp), m_maxHp(hp), m_atk(atk), m_range(range),
-      m_maxMana(maxMana), m_mana(0), m_owner(owner), m_traits(traits), m_state(UnitState::Idle), m_skillType(skillType),
-      m_skill(createSkill(skillType)), m_attackCooldown(0), m_moveCooldown(0), m_attackInterval(GameConstants::kDefaultAttackInterval), m_starLevel(1),
+    : m_id(s_nextId++), m_name(name), m_position(-1, -1), m_owner(owner), m_hp(hp), m_maxHp(hp), m_atk(atk),
+      m_range(range), m_maxMana(maxMana), m_mana(0), m_skillType(skillType), m_skill(createSkill(skillType)),
+      m_state(UnitState::Idle), m_attackCooldown(0), m_moveCooldown(0),
+      m_attackInterval(GameConstants::kDefaultAttackInterval), m_starLevel(1), m_traits(traits),
       m_traitMaxHpBonus(0), m_traitAtkBonus(0), m_traitRangeBonus(0), m_traitMaxManaBonus(0), m_traitManaGainBonus(0),
       m_traitSkillAmpPercent(0), m_traitExtraStrikeChance(0)
 {

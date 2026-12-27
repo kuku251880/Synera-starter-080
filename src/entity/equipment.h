@@ -2,6 +2,7 @@
 #define EQUIPMENT_H
 
 #include <QString>
+#include <optional>
 
 class Unit;
 
@@ -18,6 +19,7 @@ class Equipment
 public:
     explicit Equipment(EquipmentType type = EquipmentType::TrainingSword);
 
+    static std::optional<Equipment> tryFromName(const QString& name);
     static Equipment fromName(const QString& name);
 
     EquipmentType type() const { return m_type; }
