@@ -52,6 +52,7 @@ void Game::startCombat()
         m_combatTimer->start();
     });
     overlay->showCountdown();
+    emit actionsChanged();
 }
 
 void Game::updateCombat()
@@ -403,6 +404,10 @@ void Game::finishCombat(bool playerWon)
                            .arg(reward.name());
         addLog(m_lastResult);
         unlockAchievement(QStringLiteral("初战告捷"));
+        // 在显示结果前完成整轮结算。此时存档也应包含下一轮的商店和一次性事件奖励。
+        m_player.setCurrentRound(m_player.currentRound() + 1);
+        rollShop();
+        updateRoundEvent();
     } else {
         m_player.setLossStreak(m_player.lossStreak() + 1);
         m_player.setWinStreak(0);
@@ -418,7 +423,7 @@ void Game::finishCombat(bool playerWon)
 
     m_phase = GamePhase::PostCombat;
     auto* overlay = new BattleOverlay(m_scene);
-    connect(overlay, &BattleOverlay::finished, this, [this, playerWon] { advanceRound(playerWon); });
+    connect(overlay, &BattleOverlay::finished, this, &Game::finishResultDisplay);
     overlay->showResult(playerWon, interest, streakBonus, playerWon ? reward.name() : QString());
     checkAchievements();
     syncFromBoard();

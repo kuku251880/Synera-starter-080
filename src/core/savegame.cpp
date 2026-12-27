@@ -212,6 +212,49 @@ void placeUnit(State& state, Unit* unit, const QJsonObject& location, int& deplo
         require(type == "hidden", "location");
     }
 }
+
+QPoint firstFreePlayerCell(const Board& board)
+{
+    for (int y = Board::ROWS - 1; y >= Board::ROWS / 2; --y) {
+        for (int x = 0; x < Board::COLS; ++x) {
+            const QPoint pos(x, y);
+            if (!board.hasUnitAt(pos)) {
+                return pos;
+            }
+        }
+    }
+    return QPoint(-1, -1);
+}
+
+// 老版本可能把阵亡单位记为 hidden，或把追击中的单位存到敌方半场。
+// 所有显式坐标校验完毕后再找空位，避免抢占后续棋子的原位。
+void recoverFormation(State& state, int deployed)
+{
+    for (const auto& unit : state.units) {
+        const QPoint pos = unit->position();
+        const bool onBoard = state.board.isValidPosition(pos);
+        if (pos.y() == Board::ROWS || (onBoard && state.board.isPlayerHalf(pos))) {
+            continue;
+        }
+
+        unit->resetCombatState();
+        if (onBoard) {
+            state.board.removeUnit(unit.get());
+            --deployed;
+        }
+        if (deployed < state.player.populationLimit()) {
+            const QPoint freeCell = firstFreePlayerCell(state.board);
+            require(state.board.isValidPosition(freeCell), "board");
+            state.board.addUnit(unit.get(), freeCell);
+            ++deployed;
+        } else {
+            const int slot = state.bench.indexOf(nullptr);
+            require(slot >= 0, "bench");
+            state.bench[slot] = unit.get();
+            unit->setPosition(QPoint(slot, Board::ROWS));
+        }
+    }
+}
 } // namespace
 
 State decode(const QByteArray& bytes, bool legacy, const QStringList& playerTypes)
@@ -244,6 +287,7 @@ State decode(const QByteArray& bytes, bool legacy, const QStringList& playerType
         state.player.addUnit(unit->id());
         state.units.push_back(std::move(unit));
     }
+    recoverFormation(state, deployed);
     return state;
 }
 } // namespace SaveGame

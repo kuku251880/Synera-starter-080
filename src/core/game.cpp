@@ -54,21 +54,29 @@ void Game::reset()
     m_lastResult = QStringLiteral("请布置你的阵容。");
     createStarterUnitsIfNeeded();
     rollShop();
+    updateRoundEvent();
     setupRoundBoard();
     buildScene();
-    syncFromBoard();
+    enterPlanningOrGameOver();
     addLog(QStringLiteral("新游戏开始。"));
 }
 
-void Game::advanceRound(bool playerWon)
+void Game::finishResultDisplay()
 {
-    if (playerWon) {
-        m_player.setCurrentRound(m_player.currentRound() + 1);
-        rollShop();
-    }
-    m_phase = GamePhase::Prepare;
     setupRoundBoard(true);
+    m_preCombatPositions.clear();
+    enterPlanningOrGameOver();
+}
+
+void Game::enterPlanningOrGameOver()
+{
+    m_phase = m_player.hp() > 0 ? GamePhase::Prepare : GamePhase::GameOver;
+    if (m_phase == GamePhase::GameOver) {
+        m_lastResult = QStringLiteral("生命已耗尽，本局结束。请选择“重置”或“读取”。");
+        addLog(m_lastResult);
+    }
     syncFromBoard();
+    emit actionsChanged();
 }
 
 void Game::deployEnemies()
@@ -87,7 +95,6 @@ void Game::setupRoundBoard(bool preservePlayerLayout)
 {
     m_board.clear();
     m_benchSlots.fill(nullptr, m_benchSlotCount);
-    updateRoundEvent();
     generateEnemyRound(m_player.currentRound());
     deployEnemies();
 

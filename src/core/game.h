@@ -35,7 +35,8 @@ enum class GamePhase
     PreCombat,   // 战前阶段：3-2-1 倒计时
     Combat,      // 战斗阶段：全自动对弈打架中
     PostCombat,  // 战后阶段：屏幕弹窗显示胜利/失败结果
-    Resolve      // 结算阶段：发利息、加回合数
+    Resolve,     // 结算阶段
+    GameOver     // 生命耗尽：只能查看、存读档或重置
 };
 
 // 战斗日志分类标签
@@ -77,8 +78,12 @@ public:
     void saveGame(int slot);                     // 保存游戏到指定数字槽位
     void loadGame();                             // 读取默认槽位
     void loadGame(int slot);                     // 从指定数字槽位读取游戏
-    int levelUpCost() const { return GameConstants::levelUpCost(m_player.level()); } // 查现在升级要多少钱
-    bool maxLevelReached() const { return m_player.level() >= GameConstants::kMaxLevel; } // 问满级了没有
+    bool maxLevelReached() const
+    {
+        return m_player.populationLimit() >= GameConstants::kMaxPopulation ||
+               m_player.level() >= GameConstants::kMaxLevel;
+    }
+    int levelUpCost() const { return maxLevelReached() ? 0 : GameConstants::levelUpCost(m_player.level()); }
     void sellSelectedUnit(int unitId = -1);      // 卖兵：把棋子销毁并返还金币
     QString unitInfoForName(const QString& name) const; // 查商店里某个兵种的详细身材属性（用于悬停提示）
     bool hasSaveSlot(int slot) const;            // 问某个槽位有没有对应的存盘文件
@@ -95,11 +100,15 @@ public:
     void handleDropCommand(int unitId, const QPoint& sourceGrid, const QPointF& scenePos); // 鼠标松开、放下棋子
     void handleUnitSelected(int unitId);                                                 // 鼠标点击，选中了某个棋子
 
+signals:
+    void actionsChanged();
+
 private:
     void clearScene();
     void clearSession();
     void deployEnemies();
-    void advanceRound(bool playerWon);
+    void finishResultDisplay();
+    void enterPlanningOrGameOver();
 
     // ─── 局内运营与养成私有流 ────────────────────────────────────────
     void setupRoundBoard(bool preservePlayerLayout = false); // 每轮重新布置棋盘（生成新敌人、回收我方位置）

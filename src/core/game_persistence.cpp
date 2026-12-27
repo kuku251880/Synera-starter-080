@@ -82,6 +82,8 @@ void Game::saveGame(int slot)
         root.insert(QStringLiteral("equipment"), equipmentArray);
         root.insert(QStringLiteral("achievements"), QJsonArray::fromStringList(m_achievements));
 
+        // 读档从布阵阶段恢复。倒计时、战斗和结算期间，棋盘上可能有移动或已阵亡的单位。
+        const bool useFormation = !m_preCombatPositions.isEmpty();
         QJsonArray unitArray;
         for (Unit* unit : m_units) {
             if (!unit || unit->owner() == UnitOwner::EnemyCtrl) {
@@ -100,7 +102,7 @@ void Game::saveGame(int slot)
             int cleanRange = unit->baseRange();
             int cleanMaxMana = unit->baseMaxMana();
             int cleanAttackInterval = unit->attackInterval();
-            int cleanHp = unit->hp();
+            int cleanHp = useFormation ? unit->baseMaxHp() : unit->hp();
             for (const QString& eqName : unit->equipmentNames()) {
                 Equipment eq = Equipment::fromName(eqName);
                 cleanMaxHp -= eq.maxHpBonus();
@@ -115,25 +117,26 @@ void Game::saveGame(int slot)
             unitObject.insert(QStringLiteral("atk"), cleanAtk);
             unitObject.insert(QStringLiteral("range"), cleanRange);
             unitObject.insert(QStringLiteral("maxMana"), cleanMaxMana);
-            unitObject.insert(QStringLiteral("mana"), qMin(unit->mana(), qMax(20, cleanMaxMana)));
+            unitObject.insert(QStringLiteral("mana"), useFormation ? 0 : qMin(unit->mana(), qMax(20, cleanMaxMana)));
             unitObject.insert(QStringLiteral("attackInterval"), qMax(2, cleanAttackInterval));
             unitObject.insert(QStringLiteral("skillType"), SaveGame::skillKey(unit->skillType()));
             unitObject.insert(QStringLiteral("traits"), QJsonArray::fromStringList(unit->traits()));
             unitObject.insert(QStringLiteral("equipmentNames"), QJsonArray::fromStringList(unit->equipmentNames()));
 
             QJsonObject locationObject;
-            locationObject.insert(QStringLiteral("type"), QStringLiteral("hidden"));
-            QPoint pos = unit->position();
-            if (m_board.isValidPosition(pos) && m_board.getUnitAt(pos) == unit) {
+            const QPoint pos = useFormation ? m_preCombatPositions.value(unit->id(), QPoint(-1, -1)) : unit->position();
+            if (!useFormation && unitAtGrid(pos) != unit) {
+                throw makeRuntimeError(QStringLiteral("棋子站位与棋盘不一致。"));
+            }
+            if (isBoardPosition(pos) && m_board.isPlayerHalf(pos)) {
                 locationObject.insert(QStringLiteral("type"), QStringLiteral("board"));
                 locationObject.insert(QStringLiteral("x"), pos.x());
                 locationObject.insert(QStringLiteral("y"), pos.y());
+            } else if (isBenchPosition(pos)) {
+                locationObject.insert(QStringLiteral("type"), QStringLiteral("bench"));
+                locationObject.insert(QStringLiteral("slot"), pos.x());
             } else {
-                const int benchSlot = benchIndexOf(unit);
-                if (benchSlot >= 0) {
-                    locationObject.insert(QStringLiteral("type"), QStringLiteral("bench"));
-                    locationObject.insert(QStringLiteral("slot"), benchSlot);
-                }
+                throw makeRuntimeError(QStringLiteral("找不到棋子的原始站位。"));
             }
             unitObject.insert(QStringLiteral("location"), locationObject);
 
@@ -214,5 +217,5 @@ void Game::finalizeLoadedGame(int slot)
     addLog(QStringLiteral("读取存档 %1。").arg(slot));
     checkAchievements();
     buildScene();
-    syncFromBoard();
+    enterPlanningOrGameOver();
 }

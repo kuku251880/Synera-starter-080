@@ -66,24 +66,26 @@ void Game::levelUp()
         return;
     }
 
-    if (m_player.level() >= GameConstants::kMaxLevel) {
-        m_lastResult = QStringLiteral("已经达到最高等级。");
+    if (maxLevelReached()) {
+        m_lastResult = QStringLiteral("已达到升级上限。");
         updateInfoPanel();
         return;
     }
-    if (m_player.gold() < GameConstants::levelUpCost(m_player.level())) {
+    const int cost = levelUpCost();
+    if (m_player.gold() < cost) {
         m_lastResult = QStringLiteral("金币不足，无法升级。");
         updateInfoPanel();
         return;
     }
 
-    m_player.setGold(m_player.gold() - GameConstants::levelUpCost(m_player.level()));
+    m_player.setGold(m_player.gold() - cost);
     m_player.setLevel(m_player.level() + 1);
-    m_player.setPopulationLimit(qMin(GameConstants::kMaxPopulation, m_player.populationLimit() + 1));
+    m_player.setPopulationLimit(m_player.populationLimit() + 1);
     m_lastResult = QStringLiteral("升级成功，人口上限提升。");
     addLog(QStringLiteral("升级到%1级，人口上限为%2。").arg(m_player.level()).arg(m_player.populationLimit()));
     checkAchievements();
     updateInfoPanel();
+    emit actionsChanged();
 }
 
 void Game::equipSelectedUnit()

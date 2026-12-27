@@ -98,7 +98,6 @@ void GameWindow::onResetButtonClicked()
 {
     if (m_game) {
         m_game->reset();
-        updateLevelUpButtonText();
         fitSceneInView();
     }
 }
@@ -107,7 +106,6 @@ void GameWindow::onStartCombatButtonClicked()
 {
     if (m_game) {
         m_game->startCombat();
-        updateLevelUpButtonText();
         fitSceneInView();
     }
 }
@@ -125,12 +123,17 @@ void GameWindow::setupUI()
 
     m_startCombatButton->setObjectName(QStringLiteral("primaryButton"));
     m_resetButton->setObjectName(QStringLiteral("resetButton"));
+    m_levelUpButton->setObjectName(QStringLiteral("levelUpButton"));
+    m_shopButton->setObjectName(QStringLiteral("shopButton"));
+    m_equipButton->setObjectName(QStringLiteral("equipButton"));
+    m_saveButton->setObjectName(QStringLiteral("saveButton"));
+    m_loadButton->setObjectName(QStringLiteral("loadButton"));
     m_startCombatButton->setToolTip(QStringLiteral("进入战斗阶段，单位会自动移动、攻击和施法"));
     m_resetButton->setToolTip(QStringLiteral("重置当前游戏"));
     m_shopButton->setToolTip(QStringLiteral("打开商店，查看并购买当前5个角色"));
     m_levelUpButton->setToolTip(QStringLiteral("花费金币提升等级和人口上限"));
     m_equipButton->setToolTip(QStringLiteral("把装备池中的第一件装备给当前选中的己方单位"));
-    m_saveButton->setToolTip(QStringLiteral("打开存档页面，选择一个槽位保存"));
+    m_saveButton->setToolTip(QStringLiteral("战斗中保存开战前的阵容，结算时保留本轮结果"));
     m_loadButton->setToolTip(QStringLiteral("打开读档页面，选择一个槽位读取"));
 
     setStyleSheet(R"(
@@ -169,6 +172,11 @@ void GameWindow::setupUI()
         }
         QPushButton:pressed {
             background-color: #242424;
+        }
+        QPushButton:disabled, QPushButton#primaryButton:disabled {
+            background-color: #292c31;
+            border-color: #454951;
+            color: #929aa5;
         }
         QLabel#sectionLabel {
             color: #d6d6d6;
@@ -222,12 +230,8 @@ void GameWindow::setupUI()
     connect(m_resetButton, &QPushButton::clicked, this, &GameWindow::onResetButtonClicked);
     connect(m_startCombatButton, &QPushButton::clicked, this, &GameWindow::onStartCombatButtonClicked);
     connect(m_shopButton, &QPushButton::clicked, this, [this]() { showShopDialog(); });
-    connect(m_levelUpButton, &QPushButton::clicked, this, [this]() {
-        if (m_game) {
-            m_game->levelUp();
-            updateLevelUpButtonText();
-        }
-    });
+    connect(m_levelUpButton, &QPushButton::clicked, m_game, &Game::levelUp);
+    connect(m_game, &Game::actionsChanged, this, &GameWindow::updateActions);
     connect(m_equipButton, &QPushButton::clicked, this, [this]() {
         if (m_game) {
             m_game->equipSelectedUnit();
@@ -236,17 +240,19 @@ void GameWindow::setupUI()
     connect(m_saveButton, &QPushButton::clicked, this, [this]() { showArchiveDialog(false); });
     connect(m_loadButton, &QPushButton::clicked, this, [this]() { showArchiveDialog(true); });
 
-    updateLevelUpButtonText();
     m_view->setScene(m_game->scene());
 }
 
-void GameWindow::updateLevelUpButtonText()
+void GameWindow::updateActions()
 {
-    if (!m_game) return;
-    const int cost = m_game->levelUpCost();
-    m_levelUpButton->setText(m_game->maxLevelReached()
-        ? QStringLiteral("已满级")
-        : QStringLiteral("升级人口(%1金)").arg(cost));
+    const bool preparing = m_game->phase() == GamePhase::Prepare;
+    const bool capped = m_game->maxLevelReached();
+    m_startCombatButton->setEnabled(preparing);
+    m_shopButton->setEnabled(preparing);
+    m_equipButton->setEnabled(preparing);
+    m_levelUpButton->setEnabled(preparing && !capped);
+    m_levelUpButton->setText(capped ? QStringLiteral("已达上限")
+                                    : QStringLiteral("升级人口(%1金)").arg(m_game->levelUpCost()));
 }
 
 void GameWindow::showShopDialog()
@@ -529,7 +535,6 @@ void GameWindow::showArchiveDialog(bool loadMode)
             }
             if (loadMode) {
                 m_game->loadGame(slot);
-                updateLevelUpButtonText();
                 fitSceneInView();
             } else {
                 m_game->saveGame(slot);

@@ -27,7 +27,7 @@ protected:
 private:
     void setupUI();
     void fitSceneInView();
-    void updateLevelUpButtonText();
+    void updateActions();
     void showShopDialog();
     void showArchiveDialog(bool loadMode);
 

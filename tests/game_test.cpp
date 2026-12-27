@@ -1,5 +1,6 @@
 #include "core/game.h"
 #include "gui/battleoverlay.h"
+#include "gui/gamewindow.h"
 #include "gui/unititem.h"
 #include <QDir>
 #include <QFile>
@@ -9,6 +10,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPointer>
+#include <QPushButton>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -144,6 +146,46 @@ private slots:
         QCOMPARE(archer.maxMana(), 20);
     }
 
+    void populationCap()
+    {
+        GameWindow window;
+        auto* game = window.findChild<Game*>();
+        auto* upgrade = window.findChild<QPushButton*>("levelUpButton");
+        QVERIFY(game && upgrade);
+        auto save = snapshot(*game);
+        auto player = save["player"].toObject();
+        player["gold"] = 100;
+        save["player"] = player;
+        writeSlot(QJsonDocument(save).toJson());
+        game->loadGame(1);
+        for (int cost : {6, 8, 10, 12}) {
+            QVERIFY(upgrade->isEnabled());
+            QCOMPARE(game->levelUpCost(), cost);
+            upgrade->click();
+        }
+
+        const auto capped = snapshot(*game);
+        QCOMPARE(capped["player"].toObject()["populationLimit"].toInt(), 8);
+        QCOMPARE(capped["player"].toObject()["level"].toInt(), 5);
+        QCOMPARE(game->playerGold(), 64);
+        QVERIFY(game->maxLevelReached());
+        QVERIFY(!upgrade->isEnabled());
+        game->levelUp();
+        QCOMPARE(snapshot(*game), capped);
+
+        // 旧存档可能已超过 5 级，读档后也不能为满额的人口继续付费。
+        player["level"] = 7;
+        player["populationLimit"] = 8;
+        save["player"] = player;
+        writeSlot(QJsonDocument(save).toJson());
+        game->reset();
+        QVERIFY(upgrade->isEnabled());
+        game->loadGame(1);
+        QVERIFY(!upgrade->isEnabled());
+        game->levelUp();
+        QCOMPARE(snapshot(*game)["player"].toObject(), player);
+    }
+
     void damagedSavesPreserveSession()
     {
         Game game;
@@ -220,6 +262,45 @@ private slots:
         QVERIFY(migrated["equipment"].toArray().isEmpty());
     }
 
+    void recoverOldCombatSaves()
+    {
+        Game game;
+        game.initialize();
+        writeSlot("PLAYER 90 18 1 2 1\n"
+                  "UNIT|Warrior|1|0|120|14|1|80|30|HIDDEN\n"
+                  "UNIT|Mage|1|5|70|22|3|100|90|BOARD:5:0\n"
+                  "UNIT|Archer|1|80|80|18|3|60|0|BOARD:0:7\n"
+                  "UNIT|Guard|1|140|140|10|1|90|0|BENCH:0\n", "savegame_1.txt");
+        game.loadGame(1);
+        auto save = snapshot(game);
+        auto army = save["units"].toArray();
+        QCOMPARE(army.size(), 4);
+        const auto location = [&army](int i) { return army[i].toObject()["location"].toObject(); };
+        QCOMPARE(location(0)["type"].toString(), QStringLiteral("bench"));
+        QCOMPARE(location(0)["slot"].toInt(), 1);
+        QCOMPARE(army[0].toObject()["hp"].toInt(), 120);
+        QCOMPARE(army[0].toObject()["mana"].toInt(), 0);
+        QCOMPARE(location(1)["type"].toString(), QStringLiteral("board"));
+        QVERIFY(location(1)["y"].toInt() >= Board::ROWS / 2);
+        QCOMPARE(location(2)["x"].toInt(), 0);
+        QCOMPARE(location(2)["y"].toInt(), 7);
+        QCOMPARE(location(3)["slot"].toInt(), 0);
+
+        // A version 2 save from the old defeat overlay has no surviving deployed unit.
+        auto fallen = army[0].toObject();
+        fallen["location"] = QJsonObject{{"type", "hidden"}};
+        fallen["hp"] = 0;
+        save["units"] = QJsonArray{fallen, army[3].toObject()};
+        writeSlot(QJsonDocument(save).toJson());
+        game.loadGame(1);
+        army = snapshot(game)["units"].toArray();
+        QCOMPARE(army.size(), 2);
+        QCOMPARE(location(0)["type"].toString(), QStringLiteral("board"));
+        QCOMPARE(army[0].toObject()["hp"].toInt(), 120);
+        game.startCombat();
+        QCOMPARE(game.phase(), GamePhase::PreCombat);
+    }
+
     void resetDuringCountdown()
     {
         Game game;
@@ -247,8 +328,22 @@ private slots:
         game.saveGame(2);
         const auto original = snapshot(game);
         game.reset();
+        const auto formation = snapshot(game);
+        UnitItem* warrior = nullptr;
+        for (auto* item : game.scene()->items()) {
+            auto* piece = dynamic_cast<UnitItem*>(item);
+            if (piece && piece->gridPos() == QPoint(0, 7)) {
+                warrior = piece;
+                break;
+            }
+        }
+        QVERIFY(warrior);
         game.startCombat();
+        QCOMPARE(snapshot(game), formation);
         QTRY_COMPARE_WITH_TIMEOUT(game.phase(), GamePhase::Combat, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(warrior->gridPos() != QPoint(0, 7), 2000);
+        QCOMPARE(snapshot(game), formation);
+        QCOMPARE(game.phase(), GamePhase::Combat);
         writeSlot("not a save");
         game.loadGame(1);
         QCOMPARE(game.phase(), GamePhase::Combat);
@@ -258,11 +353,26 @@ private slots:
         QCOMPARE(snapshot(game), original);
     }
 
+    void defeatAndBenchLayout_data()
+    {
+        QTest::addColumn<int>("startingHp");
+        QTest::newRow("retry") << 100;
+        QTest::newRow("last-life") << 10;
+    }
+
     void defeatAndBenchLayout()
     {
-        Game game;
-        game.initialize();
+        QFETCH(int, startingHp);
+        GameWindow window;
+        auto* model = window.findChild<Game*>();
+        auto* start = window.findChild<QPushButton*>("primaryButton");
+        auto* reset = window.findChild<QPushButton*>("resetButton");
+        QVERIFY(model && start && reset);
+        Game& game = *model;
         auto save = snapshot(game);
+        auto before = save["player"].toObject();
+        before["hp"] = startingHp;
+        save["player"] = before;
         auto army = save["units"].toArray();
         auto weak = army.first().toObject();
         weak["hp"] = 1;
@@ -274,18 +384,87 @@ private slots:
         save["units"] = QJsonArray{weak, reserve};
         writeSlot(QJsonDocument(save).toJson());
         game.loadGame(1);
-        game.startCombat();
+        start->click();
+        QVERIFY(!start->isEnabled());
         QTRY_COMPARE_WITH_TIMEOUT(game.phase(), GamePhase::PostCombat, 20000);
-        QTRY_COMPARE_WITH_TIMEOUT(game.phase(), GamePhase::Prepare, 5000);
+        game.saveGame(2);
+        const auto expectedPhase = startingHp == 10 ? GamePhase::GameOver : GamePhase::Prepare;
+        QTRY_COMPARE_WITH_TIMEOUT(game.phase(), expectedPhase, 5000);
         const auto result = snapshot(game);
         const auto player = result["player"].toObject();
-        QCOMPARE(player["hp"].toInt(), 90);
+        QCOMPARE(player["hp"].toInt(), startingHp - 10);
         QCOMPARE(player["currentRound"].toInt(), 1);
         QCOMPARE(player["lossStreak"].toInt(), 1);
         QCOMPARE(player["gold"].toInt(), 13);
         QCOMPARE(result["shop"], save["shop"]);
         QCOMPARE(result["units"], save["units"]);
         QVERIFY(result["equipment"].toArray().isEmpty());
+        QCOMPARE(start->isEnabled(), expectedPhase == GamePhase::Prepare);
+        if (expectedPhase == GamePhase::Prepare) {
+            // 结算结束后再招募，应保存新的备战区内容。
+            game.buyShopUnit(0);
+            QCOMPARE(snapshot(game)["units"].toArray().size(), 3);
+        }
+
+        reset->click();
+        QVERIFY(start->isEnabled());
+        game.loadGame(2);
+        QCOMPARE(game.phase(), expectedPhase);
+        QCOMPARE(snapshot(game), result);
+        if (expectedPhase == GamePhase::GameOver) {
+            for (const auto* name : {"primaryButton", "shopButton", "levelUpButton", "equipButton"}) {
+                auto* button = window.findChild<QPushButton*>(name);
+                QVERIFY(button && !button->isEnabled());
+            }
+            for (const auto* name : {"resetButton", "saveButton", "loadButton"}) {
+                auto* button = window.findChild<QPushButton*>(name);
+                QVERIFY(button && button->isEnabled());
+            }
+            game.startCombat();
+            game.buyShopUnit(0);
+            game.rerollShop();
+            game.levelUp();
+            QCOMPARE(game.phase(), GamePhase::GameOver);
+            QCOMPARE(snapshot(game), result);
+            game.loadGame(1);
+            QCOMPARE(game.phase(), GamePhase::Prepare);
+        }
+        start->click();
+        QCOMPARE(game.phase(), GamePhase::PreCombat);
+    }
+
+    void saveVictoryBeforeHarvest()
+    {
+        Game game;
+        game.initialize();
+        auto save = snapshot(game);
+        auto player = save["player"].toObject();
+        player["currentRound"] = 2;
+        save["player"] = player;
+        auto warrior = save["units"].toArray().first().toObject();
+        warrior["atk"] = 1000;
+        warrior["range"] = 15;
+        warrior["attackInterval"] = 2;
+        warrior["equipmentNames"] = QJsonArray{"活力甲"};
+        save["units"] = QJsonArray{warrior};
+        save["shop"] = QJsonArray{"", "", "", "", ""};
+        writeSlot(QJsonDocument(save).toJson());
+        game.loadGame(1);
+        game.startCombat();
+        QTRY_COMPARE_WITH_TIMEOUT(game.phase(), GamePhase::PostCombat, 10000);
+        game.saveGame(2);
+        QTRY_COMPARE_WITH_TIMEOUT(game.phase(), GamePhase::Prepare, 5000);
+        const auto next = snapshot(game);
+        QCOMPARE(next["player"].toObject()["currentRound"].toInt(), 3);
+        QCOMPARE(game.playerGold(), 19); // 10 + 5 victory + 1 interest + 3 harvest
+        QCOMPARE(next["equipment"].toArray().size(), 1);
+        QCOMPARE(next["units"], save["units"]);
+        QVERIFY(next["shop"] != save["shop"]);
+        game.reset();
+        game.loadGame(2);
+        QCOMPARE(snapshot(game), next);
+        game.loadGame(2);
+        QCOMPARE(snapshot(game), next);
     }
 
     void resultInterruption_data()

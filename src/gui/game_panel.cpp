@@ -91,6 +91,8 @@ QString Game::phaseName() const
         return QStringLiteral("战斗结束");
     case GamePhase::Resolve:
         return QStringLiteral("结算");
+    case GamePhase::GameOver:
+        return QStringLiteral("本局结束");
     }
     return QStringLiteral("未知");
 }
@@ -258,12 +260,14 @@ void Game::updateInfoPanel()
                                  : QStringLiteral("<div style='line-height:125%; color:#c4cad4;'>%1</div>")
                                        .arg(visibleLogs.join(QStringLiteral("<br/>")));
 
-    const QString phaseColor =
-        m_phase == GamePhase::Combat
-            ? QStringLiteral("#e0a447")
-            : (m_phase == GamePhase::PreCombat || m_phase == GamePhase::PostCombat
-                   ? QStringLiteral("#a78bfa")
-                   : (m_phase == GamePhase::Resolve ? QStringLiteral("#a78bfa") : QStringLiteral("#58c28d")));
+    QString phaseColor = QStringLiteral("#a78bfa");
+    if (m_phase == GamePhase::Prepare) {
+        phaseColor = QStringLiteral("#58c28d");
+    } else if (m_phase == GamePhase::Combat) {
+        phaseColor = QStringLiteral("#e0a447");
+    } else if (m_phase == GamePhase::GameOver) {
+        phaseColor = QStringLiteral("#ff918f");
+    }
     const QString resultColor = (m_phase == GamePhase::Combat || m_phase == GamePhase::PreCombat)
         ? QStringLiteral("#f1d18a") : QStringLiteral("#d9dde6");
 
